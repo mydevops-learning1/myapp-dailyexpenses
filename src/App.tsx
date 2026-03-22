@@ -627,8 +627,70 @@ function Charts({ transactions, categories }: { transactions: Transaction[], cat
     .filter(d => d.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 
+  const getTrendData = () => {
+    if (period === 'daily') {
+      const days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i);
+        const dateStr = d.toISOString().split('T')[0];
+        const dayTransactions = transactions.filter(t => t.date === dateStr);
+        days.push({
+          label: d.toLocaleDateString('en-US', { weekday: 'short' }),
+          income: dayTransactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0),
+          expense: dayTransactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0),
+        });
+      }
+      return days;
+    } else if (period === 'monthly') {
+      const months = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now);
+        d.setMonth(d.getMonth() - i);
+        const month = d.getMonth();
+        const year = d.getFullYear();
+        const monthTransactions = transactions.filter(t => {
+          const td = new Date(t.date);
+          return td.getMonth() === month && td.getFullYear() === year;
+        });
+        months.push({
+          label: d.toLocaleDateString('en-US', { month: 'short' }),
+          income: monthTransactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0),
+          expense: monthTransactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0),
+        });
+      }
+      return months;
+    } else {
+      const years = [];
+      for (let i = 4; i >= 0; i--) {
+        const year = now.getFullYear() - i;
+        const yearTransactions = transactions.filter(t => new Date(t.date).getFullYear() === year);
+        years.push({
+          label: year.toString(),
+          income: yearTransactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0),
+          expense: yearTransactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0),
+        });
+      }
+      return years;
+    }
+  };
+
+  const trendData = getTrendData();
+  const maxTrendValue = Math.max(...trendData.flatMap(d => [d.income, d.expense]), 100);
+
+  const colorMap: Record<string, string> = {
+    'bg-primary': 'var(--color-primary)',
+    'bg-secondary': 'var(--color-secondary)',
+    'bg-tertiary': 'var(--color-tertiary)',
+    'bg-primary-container': 'var(--color-primary-container)',
+    'bg-secondary-container': 'var(--color-secondary-container)',
+    'bg-tertiary-container': 'var(--color-tertiary-container)',
+    'bg-error': 'var(--color-error)',
+    'bg-outline': 'var(--color-outline)',
+  };
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-24">
       <div className="space-y-2">
         <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em]">Financial Insights</p>
         <h1 className="text-4xl font-extrabold text-primary font-headline tracking-tight">Analytics</h1>
@@ -648,6 +710,42 @@ function Charts({ transactions, categories }: { transactions: Transaction[], cat
           </button>
         ))}
       </div>
+
+      {/* Trend Chart */}
+      <section className="bg-surface-container-lowest p-8 rounded-[2.5rem] shadow-sm space-y-6">
+        <h3 className="font-headline font-bold text-xl text-primary">
+          {period === 'daily' ? 'Weekly' : period === 'monthly' ? '6-Month' : '5-Year'} Trend
+        </h3>
+        <div className="h-48 flex items-end justify-between gap-2 pt-4">
+          {trendData.map((d, i) => (
+            <div key={i} className="flex-1 flex flex-col items-center gap-2 group">
+              <div className="w-full flex justify-center gap-1 h-32 items-end">
+                <motion.div 
+                  initial={{ height: 0 }}
+                  animate={{ height: `${(d.income / maxTrendValue) * 100}%` }}
+                  className="w-2 bg-secondary rounded-t-full"
+                />
+                <motion.div 
+                  initial={{ height: 0 }}
+                  animate={{ height: `${(d.expense / maxTrendValue) * 100}%` }}
+                  className="w-2 bg-primary rounded-t-full"
+                />
+              </div>
+              <span className="text-[10px] font-bold text-on-surface-variant uppercase">{d.label}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-center gap-6 pt-2">
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-full bg-secondary" />
+            <span className="text-[10px] font-bold text-on-surface-variant uppercase">Income</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-full bg-primary" />
+            <span className="text-[10px] font-bold text-on-surface-variant uppercase">Expenses</span>
+          </div>
+        </div>
+      </section>
 
       <section className="bg-surface-container-lowest p-8 rounded-[2.5rem] shadow-sm space-y-8">
         <div className="text-center space-y-2">
@@ -669,18 +767,6 @@ function Charts({ transactions, categories }: { transactions: Transaction[], cat
                 const strokeDasharray = `${percentage} ${100 - percentage}`;
                 const strokeDashoffset = -prevPercentages;
                 
-                // Map Tailwind bg classes to hex or CSS variables for SVG
-                const colorMap: Record<string, string> = {
-                  'bg-primary': 'var(--primary)',
-                  'bg-secondary': 'var(--secondary)',
-                  'bg-tertiary': 'var(--tertiary)',
-                  'bg-primary-container': 'var(--primary-container)',
-                  'bg-secondary-container': 'var(--secondary-container)',
-                  'bg-tertiary-container': 'var(--tertiary-container)',
-                  'bg-error': 'var(--error)',
-                  'bg-outline': 'var(--outline)',
-                };
-
                 return (
                   <circle
                     key={d.name}
@@ -688,7 +774,7 @@ function Charts({ transactions, categories }: { transactions: Transaction[], cat
                     cy="50"
                     r="40"
                     fill="transparent"
-                    stroke={colorMap[d.color] || 'var(--primary)'}
+                    stroke={colorMap[d.color] || 'var(--color-primary)'}
                     strokeWidth="12"
                     strokeDasharray={strokeDasharray}
                     strokeDashoffset={strokeDashoffset}
@@ -698,7 +784,7 @@ function Charts({ transactions, categories }: { transactions: Transaction[], cat
                 );
               })
             ) : (
-              <circle cx="50" cy="50" r="40" fill="transparent" stroke="var(--surface-container)" strokeWidth="12" />
+              <circle cx="50" cy="50" r="40" fill="transparent" stroke="var(--color-surface-container)" strokeWidth="12" />
             )}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -730,18 +816,39 @@ function Charts({ transactions, categories }: { transactions: Transaction[], cat
         </div>
       </section>
 
-      <section className="bg-surface-container-lowest p-8 rounded-[2.5rem] shadow-sm space-y-6">
-        <h3 className="font-headline font-bold text-xl text-primary">Budget Insights</h3>
-        <div className="space-y-4">
-          <div className="p-4 bg-primary/5 rounded-2xl border border-primary/10">
-            <div className="flex items-center gap-3 mb-2">
-              <span className="material-symbols-outlined text-primary">trending_up</span>
-              <span className="text-sm font-bold text-primary">Savings Rate</span>
-            </div>
-            <p className="text-2xl font-black text-primary">
-              {totalIncome > 0 ? (((totalIncome - totalExpenses) / totalIncome) * 100).toFixed(1) : 0}%
-            </p>
-          </div>
+      {/* Budget Thresholds */}
+      <section className="space-y-6">
+        <div className="flex items-baseline justify-between">
+          <h3 className="text-2xl font-extrabold font-headline text-primary tracking-tight">Budget Thresholds</h3>
+          <button className="text-sm font-bold text-primary hover:underline">Adjust Limits</button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {BUDGET_THRESHOLDS.map(b => (
+            <BudgetCard key={b.category} budget={b} />
+          ))}
+        </div>
+      </section>
+
+      {/* Alerts */}
+      <section className="bg-surface-container-low rounded-[2rem] overflow-hidden">
+        <div className="p-8 border-b border-black/5">
+          <h3 className="text-lg font-extrabold font-headline text-primary">Intelligent Alerts</h3>
+        </div>
+        <div className="divide-y divide-black/5">
+          <AlertItem 
+            icon="warning" 
+            color="bg-tertiary-container/10 text-tertiary" 
+            title="Subscription Spike" 
+            desc="We noticed three recurring payments from 'CloudSaaS' increased by 15% this month."
+            action="Review Transactions"
+          />
+          <AlertItem 
+            icon="auto_awesome" 
+            color="bg-secondary-container/10 text-secondary" 
+            title="Savings Opportunity" 
+            desc="Moving ₹2,000 to your 'High-Yield Ledger' could earn you an extra ₹12 this month."
+            action="Execute Transfer"
+          />
         </div>
       </section>
     </div>

@@ -115,36 +115,36 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
 
 export const BUDGET_THRESHOLDS: BudgetThreshold[] = [
   {
-    category: 'Lifestyle & Dining',
+    category: 'Dining',
     spent: 1200,
     limit: 1500,
     label: 'Renewed every 1st',
     status: 'steady',
-    icon: 'shopping_cart'
+    icon: 'restaurant'
   },
   {
-    category: 'Housing & Utilities',
+    category: 'General',
     spent: 3100,
     limit: 3200,
     label: 'Auto-payments active',
     status: 'near-limit',
-    icon: 'home'
+    icon: 'category'
   },
   {
-    category: 'Transportation',
+    category: 'Travel',
     spent: 2400,
     limit: 6000,
     label: 'Lower than average',
     status: 'optimized',
-    icon: 'commute'
+    icon: 'flight'
   },
   {
-    category: 'Health & Wellness',
+    category: 'Software',
     spent: 450,
     limit: 800,
     label: 'Health plan included',
     status: 'steady',
-    icon: 'health_and_safety'
+    icon: 'terminal'
   }
 ];
 
