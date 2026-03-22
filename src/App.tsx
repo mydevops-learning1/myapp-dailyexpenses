@@ -1,0 +1,1067 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { INITIAL_TRANSACTIONS, BUDGET_THRESHOLDS, INITIAL_CATEGORIES, AVAILABLE_ICONS, AVAILABLE_COLORS, formatCurrency } from './constants';
+import { Transaction, TransactionType, BudgetThreshold, Category } from './types';
+
+type Screen = 'dashboard' | 'activity' | 'add' | 'charts' | 'settings';
+type PeriodFilter = 'daily' | 'monthly' | 'yearly';
+
+export default function App() {
+  const [currentScreen, setCurrentScreen] = useState<Screen>('dashboard');
+  const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
+
+  const renderScreen = () => {
+    switch (currentScreen) {
+      case 'dashboard':
+        return <Dashboard transactions={transactions} categories={categories} />;
+      case 'activity':
+        return <Activity transactions={transactions} categories={categories} />;
+      case 'add':
+        return <AddTransaction 
+          categories={categories}
+          onAddCategory={(cat) => setCategories([...categories, cat])}
+          onAdd={(t) => {
+            setTransactions([t, ...transactions]);
+            setCurrentScreen('activity');
+          }} 
+          onCancel={() => setCurrentScreen('dashboard')} 
+        />;
+      case 'charts':
+        return <Charts transactions={transactions} categories={categories} />;
+      case 'settings':
+        return <Settings categories={categories} onAddCategory={(cat) => setCategories([...categories, cat])} />;
+      default:
+        return <Dashboard transactions={transactions} categories={categories} />;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-surface flex flex-col max-w-md mx-auto relative overflow-hidden shadow-2xl">
+      {/* Top App Bar */}
+      <header className="fixed top-0 w-full max-w-md z-50 bg-white/70 backdrop-blur-md border-b border-black/5">
+        <div className="flex justify-between items-center px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-surface-container overflow-hidden">
+              <img 
+                src="https://picsum.photos/seed/user/100/100" 
+                alt="Profile" 
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <span className="text-xl font-extrabold text-primary tracking-tighter font-headline">My Daily Expenses</span>
+          </div>
+          <button className="p-2 rounded-full hover:bg-black/5 transition-colors text-primary">
+            <span className="material-symbols-outlined">notifications</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 pt-20 pb-24 px-6 overflow-y-auto">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={currentScreen}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+          >
+            {renderScreen()}
+          </motion.div>
+        </AnimatePresence>
+      </main>
+
+      {/* Bottom Nav Bar */}
+      <nav className="fixed bottom-0 w-full max-w-md h-20 bg-white/80 backdrop-blur-xl border-t border-black/5 flex justify-around items-center px-4 pb-2 z-50 rounded-t-[24px]">
+        <NavButton 
+          active={currentScreen === 'dashboard'} 
+          onClick={() => setCurrentScreen('dashboard')} 
+          icon="dashboard" 
+          label="Dashboard" 
+        />
+        <NavButton 
+          active={currentScreen === 'activity'} 
+          onClick={() => setCurrentScreen('activity')} 
+          icon="receipt_long" 
+          label="Activity" 
+        />
+        <button 
+          onClick={() => setCurrentScreen('add')}
+          className={`flex flex-col items-center justify-center w-14 h-14 -mt-8 rounded-2xl shadow-lg transition-all active:scale-90 ${
+            currentScreen === 'add' ? 'bg-primary text-white' : 'bg-surface-container text-outline'
+          }`}
+        >
+          <span className="material-symbols-outlined text-3xl">add_circle</span>
+        </button>
+        <NavButton 
+          active={currentScreen === 'charts'} 
+          onClick={() => setCurrentScreen('charts')} 
+          icon="insights" 
+          label="Charts" 
+        />
+        <NavButton 
+          active={currentScreen === 'settings'} 
+          onClick={() => setCurrentScreen('settings')} 
+          icon="settings" 
+          label="Settings" 
+        />
+      </nav>
+    </div>
+  );
+}
+
+function NavButton({ active, onClick, icon, label }: { active: boolean, onClick: () => void, icon: string, label: string }) {
+  return (
+    <button 
+      onClick={onClick}
+      className={`flex flex-col items-center justify-center px-4 py-2 transition-all active:scale-90 ${
+        active ? 'text-primary scale-105' : 'text-outline'
+      }`}
+    >
+      <span className={`material-symbols-outlined ${active ? 'font-fill' : ''}`} style={{ fontVariationSettings: active ? "'FILL' 1" : "'FILL' 0" }}>
+        {icon}
+      </span>
+      <span className="font-headline text-[10px] font-bold uppercase tracking-wider mt-1">{label}</span>
+    </button>
+  );
+}
+
+function Dashboard({ transactions, categories }: { transactions: Transaction[], categories: Category[] }) {
+  const totalExpenses = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
+  const totalIncome = transactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
+  const balance = totalIncome - totalExpenses;
+
+  return (
+    <div className="space-y-8">
+      {/* Hero Balance Card */}
+      <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-primary to-primary-container p-8 text-white shadow-xl">
+        <div className="relative z-10 space-y-6">
+          <div className="space-y-1">
+            <p className="text-xs font-bold uppercase tracking-widest opacity-80">Current Monthly Balance</p>
+            <h1 className="text-5xl font-extrabold tracking-tight">{formatCurrency(balance)}</h1>
+            <div className="flex items-center gap-2 text-secondary-container mt-2">
+              <span className="material-symbols-outlined text-sm">arrow_upward</span>
+              <span className="font-bold text-sm">+14.2% from last month</span>
+            </div>
+          </div>
+          <div className="flex gap-4">
+            <div className="flex-1 bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
+              <p className="text-[10px] opacity-70 uppercase font-bold mb-1">Total Income</p>
+              <p className="text-lg font-bold">{formatCurrency(totalIncome)}</p>
+            </div>
+            <div className="flex-1 bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
+              <p className="text-[10px] opacity-70 uppercase font-bold mb-1">Total Expenses</p>
+              <p className="text-lg font-bold">{formatCurrency(totalExpenses)}</p>
+            </div>
+          </div>
+        </div>
+        <div className="absolute -top-12 -right-12 w-48 h-48 bg-secondary/20 rounded-full blur-3xl"></div>
+      </section>
+
+      {/* Spending Heatmap */}
+      <section className="bg-surface-container-lowest p-6 rounded-3xl shadow-sm">
+        <h3 className="font-headline font-bold text-xl mb-4">Spending Heatmap</h3>
+        <div className="space-y-4">
+          {categories.filter(c => c.name !== 'Income').slice(0, 3).map((cat, idx) => {
+            const spent = transactions.filter(t => t.category === cat.name && t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
+            const total = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
+            const progress = total > 0 ? (spent / total) * 100 : 0;
+            return (
+              <HeatmapItem key={cat.id} label={cat.name} amount={spent} progress={progress} color={cat.color} />
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Savings Goal */}
+      <section className="bg-secondary-container/30 p-6 rounded-3xl relative overflow-hidden">
+        <div className="relative z-10">
+          <span className="material-symbols-outlined text-secondary text-3xl mb-2">savings</span>
+          <h4 className="font-bold text-on-surface">Savings Goal Reached</h4>
+          <p className="text-sm text-on-surface-variant mt-1">You've successfully set aside ₹5k for your vacation fund.</p>
+        </div>
+      </section>
+
+      {/* Recent Transactions */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-2xl font-bold font-headline">Recent Transactions</h2>
+          <button className="text-primary font-bold text-sm hover:underline">View All</button>
+        </div>
+        <div className="space-y-2">
+          {transactions.slice(0, 5).map(t => (
+            <TransactionItem key={t.id} transaction={t} categories={categories} />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function HeatmapItem({ label, amount, progress, color }: { label: string, amount: number, progress: number, color: string, key?: string }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="text-on-surface-variant font-medium">{label}</span>
+        <span className="font-bold">{formatCurrency(amount)}</span>
+      </div>
+      <div className="w-full h-2 bg-surface-container rounded-full overflow-hidden">
+        <motion.div 
+          initial={{ width: 0 }}
+          animate={{ width: `${progress}%` }}
+          className={`h-full rounded-full ${color}`} 
+        />
+      </div>
+    </div>
+  );
+}
+
+function TransactionItem({ transaction, categories }: { transaction: Transaction, categories?: Category[], key?: string }) {
+  const isExpense = transaction.type === 'expense';
+  const category = categories?.find(c => c.name === transaction.category);
+  
+  return (
+    <div className="flex items-center justify-between p-4 rounded-2xl hover:bg-surface-container-low transition-colors group bg-surface-container-lowest shadow-sm">
+      <div className="flex items-center gap-4">
+        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${category?.color || 'bg-surface-container'} text-primary`}>
+          <span className="material-symbols-outlined">
+            {category?.icon || 'receipt_long'}
+          </span>
+        </div>
+        <div>
+          <h4 className="font-bold text-on-surface">{transaction.title}</h4>
+          {transaction.description && transaction.description !== 'Manual Entry' && (
+            <p className="text-[11px] text-on-surface-variant leading-tight mb-0.5">{transaction.description}</p>
+          )}
+          <p className="text-[10px] text-on-surface-variant font-medium">{transaction.time} • {transaction.category}</p>
+        </div>
+      </div>
+      <div className="text-right">
+        <p className={`font-bold text-lg ${isExpense ? 'text-tertiary' : 'text-secondary'}`}>
+          {isExpense ? '-' : '+'}{formatCurrency(transaction.amount)}
+        </p>
+        <span className={`text-[8px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+          isExpense ? 'bg-tertiary-container/10 text-tertiary' : 'bg-secondary-container/10 text-secondary'
+        }`}>
+          {transaction.type}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Activity({ transactions, categories }: { transactions: Transaction[], categories: Category[] }) {
+  const [search, setSearch] = useState('');
+  const [period, setPeriod] = useState<PeriodFilter>('daily');
+  
+  const filteredTransactions = transactions.filter(t => 
+    t.title.toLowerCase().includes(search.toLowerCase()) ||
+    t.category.toLowerCase().includes(search.toLowerCase()) ||
+    t.description.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const now = new Date('2026-03-22'); // Using current context date
+  
+  const getPeriodFiltered = () => {
+    return filteredTransactions.filter(t => {
+      const tDate = new Date(t.date);
+      if (period === 'daily') {
+        return tDate.toDateString() === now.toDateString();
+      } else if (period === 'monthly') {
+        return tDate.getMonth() === now.getMonth() && tDate.getFullYear() === now.getFullYear();
+      } else {
+        return tDate.getFullYear() === now.getFullYear();
+      }
+    });
+  };
+
+  const periodTransactions = getPeriodFiltered();
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-2">
+        <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em]">Transaction History</p>
+        <h1 className="text-4xl font-extrabold text-primary font-headline tracking-tight">Activity</h1>
+      </div>
+
+      <div className="flex gap-4">
+        <div className="flex-1 relative">
+          <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant">search</span>
+          <input 
+            type="text" 
+            placeholder="Search transactions..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-12 pr-6 py-4 bg-surface-container-lowest border-none rounded-2xl shadow-sm focus:ring-2 focus:ring-primary/20 font-medium"
+          />
+        </div>
+        <button className="w-14 h-14 bg-surface-container-lowest text-primary rounded-2xl flex items-center justify-center shadow-sm active:scale-90 transition-all">
+          <span className="material-symbols-outlined">tune</span>
+        </button>
+      </div>
+
+      {/* Period Filter */}
+      <div className="flex p-1 bg-surface-container-lowest rounded-2xl shadow-sm">
+        {(['daily', 'monthly', 'yearly'] as PeriodFilter[]).map((p) => (
+          <button
+            key={p}
+            onClick={() => setPeriod(p)}
+            className={`flex-1 py-3 rounded-xl text-xs font-bold uppercase tracking-widest transition-all ${
+              period === p ? 'bg-primary text-white shadow-md' : 'text-on-surface-variant hover:bg-surface-container-low'
+            }`}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-8">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between px-2">
+            <h3 className="font-headline font-bold text-lg text-primary">
+              {period === 'daily' ? 'Today' : period === 'monthly' ? 'This Month' : 'This Year'}
+            </h3>
+            <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">
+              {periodTransactions.length} Entries
+            </span>
+          </div>
+          <div className="space-y-3">
+            {periodTransactions.length > 0 ? (
+              periodTransactions.map(t => (
+                <TransactionItem key={t.id} transaction={t} categories={categories} />
+              ))
+            ) : (
+              <div className="p-12 text-center space-y-4 bg-surface-container-lowest rounded-[2rem] border-2 border-dashed border-outline-variant">
+                <span className="material-symbols-outlined text-4xl text-outline-variant">history_toggle_off</span>
+                <p className="text-sm font-medium text-on-surface-variant">No transactions found for this period.</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AddTransaction({ categories, onAddCategory, onAdd, onCancel }: { 
+  categories: Category[], 
+  onAddCategory: (cat: Category) => void,
+  onAdd: (t: Transaction) => void, 
+  onCancel: () => void 
+}) {
+  const [amount, setAmount] = useState('0.00');
+  const [type, setType] = useState<TransactionType>('expense');
+  const [category, setCategory] = useState(categories[0]?.name || 'General');
+  const [description, setDescription] = useState('');
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryIcon, setNewCategoryIcon] = useState(AVAILABLE_ICONS[0]);
+  const [newCategoryColor, setNewCategoryColor] = useState(AVAILABLE_COLORS[0].class);
+
+  const handleKeypad = (val: string) => {
+    if (val === 'backspace') {
+      setAmount(prev => {
+        const numeric = prev.replace('.', '');
+        const next = numeric.slice(0, -1).padStart(3, '0');
+        return (parseInt(next) / 100).toFixed(2);
+      });
+    } else if (val === '.') {
+      // Do nothing for now as we handle decimals automatically
+    } else {
+      setAmount(prev => {
+        const numeric = prev.replace('.', '');
+        const next = (numeric + val).slice(-8); // Limit length
+        return (parseInt(next) / 100).toFixed(2);
+      });
+    }
+  };
+
+  const handleAddCategory = () => {
+    if (!newCategoryName.trim()) return;
+    const newCat: Category = {
+      id: Math.random().toString(),
+      name: newCategoryName,
+      icon: newCategoryIcon,
+      color: newCategoryColor
+    };
+    onAddCategory(newCat);
+    setCategory(newCat.name);
+    setIsAddingCategory(false);
+    setNewCategoryName('');
+  };
+
+  return (
+    <div className="flex flex-col min-h-[calc(100vh-160px)]">
+      <div className="flex items-center justify-between mb-8">
+        <button onClick={onCancel} className="p-2 rounded-full hover:bg-black/5">
+          <span className="material-symbols-outlined">close</span>
+        </button>
+        <h2 className="font-headline font-bold text-lg">Add Transaction</h2>
+        <div className="w-10" />
+      </div>
+
+      {/* Type Toggle */}
+      <div className="bg-surface-container-high p-1 rounded-2xl flex mb-12">
+        <button 
+          onClick={() => setType('expense')}
+          className={`flex-1 py-3 rounded-xl font-bold text-sm transition-all ${type === 'expense' ? 'bg-primary text-white shadow-md' : 'text-on-surface-variant'}`}
+        >
+          Expense
+        </button>
+        <button 
+          onClick={() => setType('income')}
+          className={`flex-1 py-3 rounded-xl font-bold text-sm transition-all ${type === 'income' ? 'bg-secondary text-white shadow-md' : 'text-on-surface-variant'}`}
+        >
+          Income
+        </button>
+      </div>
+
+      {/* Amount Display */}
+      <div className="flex-1 flex flex-col justify-center items-center py-8">
+        <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-on-surface-variant mb-2">Amount to Settle</span>
+        <div className="flex items-baseline gap-2">
+          <span className="text-3xl font-bold text-primary/40">₹</span>
+          <span className={`text-7xl font-extrabold font-headline tracking-tighter ${type === 'expense' ? 'text-primary' : 'text-secondary'}`}>
+            {amount}
+          </span>
+        </div>
+      </div>
+
+      {/* Categories */}
+      <div className="mb-8">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-headline font-bold text-lg">Classification</h3>
+          <button 
+            onClick={() => setIsAddingCategory(true)}
+            className="text-[10px] font-bold text-primary uppercase tracking-widest flex items-center gap-1"
+          >
+            <span className="material-symbols-outlined text-sm">add</span>
+            New Category
+          </button>
+        </div>
+        <div className="flex gap-3 overflow-x-auto pb-4 no-scrollbar">
+          {categories.map(cat => (
+            <button 
+              key={cat.id}
+              onClick={() => setCategory(cat.name)}
+              className={`flex-shrink-0 px-6 py-3 rounded-2xl font-bold text-sm transition-all flex items-center gap-2 ${
+                category === cat.name ? (type === 'expense' ? 'bg-primary text-white shadow-lg' : 'bg-secondary text-white shadow-lg') : 'bg-surface-container-low text-on-surface-variant'
+              }`}
+            >
+              <span className="material-symbols-outlined text-lg">
+                {cat.icon}
+              </span>
+              {cat.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Description Input */}
+      <div className="mb-12">
+        <h3 className="font-headline font-bold text-lg mb-4">Note</h3>
+        <input 
+          type="text" 
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add a description (optional)..."
+          className="w-full px-6 py-4 bg-surface-container-low border-none rounded-2xl focus:ring-2 focus:ring-primary/20 font-medium text-sm"
+        />
+      </div>
+
+      {/* Add Category Modal */}
+      <AnimatePresence>
+        {isAddingCategory && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-end justify-center bg-black/40 backdrop-blur-sm p-4"
+          >
+            <motion.div 
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              className="w-full max-w-md bg-surface p-8 rounded-t-[3rem] shadow-2xl space-y-8"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-2xl font-extrabold font-headline text-primary tracking-tight">New Classification</h3>
+                <button onClick={() => setIsAddingCategory(false)} className="p-2 rounded-full hover:bg-black/5">
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Category Name</label>
+                  <input 
+                    type="text" 
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="e.g. Site Visits"
+                    className="w-full px-6 py-4 bg-surface-container-low border-none rounded-2xl focus:ring-2 focus:ring-primary/20 font-bold text-lg"
+                  />
+                </div>
+
+                <div className="space-y-4">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Choose Icon</label>
+                  <div className="grid grid-cols-6 gap-3 max-h-32 overflow-y-auto p-2 no-scrollbar bg-surface-container-low rounded-2xl">
+                    {AVAILABLE_ICONS.map(icon => (
+                      <button 
+                        key={icon}
+                        onClick={() => setNewCategoryIcon(icon)}
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
+                          newCategoryIcon === icon ? 'bg-primary text-white shadow-lg scale-110' : 'text-on-surface-variant hover:bg-surface-container'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-xl">{icon}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Theme Color</label>
+                  <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+                    {AVAILABLE_COLORS.map(color => (
+                      <button 
+                        key={color.class}
+                        onClick={() => setNewCategoryColor(color.class)}
+                        className={`w-10 h-10 rounded-full flex-shrink-0 transition-all border-4 ${
+                          newCategoryColor === color.class ? 'border-primary scale-110' : 'border-transparent'
+                        } ${color.class}`}
+                        title={color.name}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <button 
+                  onClick={handleAddCategory}
+                  className="w-full py-5 bg-primary text-white rounded-[2rem] font-headline font-extrabold text-lg shadow-xl active:scale-95 transition-all"
+                >
+                  Create Category
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Keypad */}
+      <div className="grid grid-cols-3 gap-3 mb-8">
+        {[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0, 'backspace'].map(key => (
+          <button 
+            key={key}
+            onClick={() => handleKeypad(key.toString())}
+            className={`h-16 rounded-2xl font-headline font-bold text-2xl flex items-center justify-center transition-all active:scale-90 ${
+              key === 'backspace' ? 'bg-surface-container-low text-primary' : 'bg-surface-container-lowest text-on-surface shadow-sm'
+            }`}
+          >
+            {key === 'backspace' ? <span className="material-symbols-outlined">backspace</span> : key}
+          </button>
+        ))}
+      </div>
+
+      <button 
+        onClick={() => onAdd({
+          id: Math.random().toString(),
+          title: category,
+          description: description || 'Manual Entry',
+          amount: parseFloat(amount),
+          type,
+          category,
+          date: new Date().toISOString().split('T')[0],
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        })}
+        className={`w-full py-5 rounded-[2rem] font-headline font-extrabold text-lg text-white shadow-xl transition-all active:scale-95 flex items-center justify-center gap-3 ${
+          type === 'expense' ? 'bg-primary' : 'bg-secondary'
+        }`}
+      >
+        <span>Commit {type === 'expense' ? 'Expense' : 'Income'}</span>
+        <span className="material-symbols-outlined">arrow_forward</span>
+      </button>
+    </div>
+  );
+}
+
+function Charts({ transactions, categories }: { transactions: Transaction[], categories: Category[] }) {
+  const [period, setPeriod] = useState<PeriodFilter>('monthly');
+  const now = new Date('2026-03-22');
+
+  const getPeriodFiltered = () => {
+    return transactions.filter(t => {
+      const tDate = new Date(t.date);
+      if (period === 'daily') {
+        return tDate.toDateString() === now.toDateString();
+      } else if (period === 'monthly') {
+        return tDate.getMonth() === now.getMonth() && tDate.getFullYear() === now.getFullYear();
+      } else {
+        return tDate.getFullYear() === now.getFullYear();
+      }
+    });
+  };
+
+  const periodTransactions = getPeriodFiltered();
+  const expenses = periodTransactions.filter(t => t.type === 'expense');
+  const income = periodTransactions.filter(t => t.type === 'income');
+
+  const totalExpenses = expenses.reduce((acc, t) => acc + t.amount, 0);
+  const totalIncome = income.reduce((acc, t) => acc + t.amount, 0);
+
+  // Group expenses by category for the chart
+  const categoryData = categories
+    .filter(cat => cat.name !== 'Income')
+    .map(cat => {
+      const amount = expenses
+        .filter(t => t.category === cat.name)
+        .reduce((acc, t) => acc + t.amount, 0);
+      return {
+        name: cat.name,
+        amount,
+        color: cat.color,
+        icon: cat.icon
+      };
+    })
+    .filter(d => d.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-2">
+        <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em]">Financial Insights</p>
+        <h1 className="text-4xl font-extrabold text-primary font-headline tracking-tight">Analytics</h1>
+      </div>
+
+      {/* Period Filter */}
+      <div className="flex p-1 bg-surface-container-lowest rounded-2xl shadow-sm">
+        {(['daily', 'monthly', 'yearly'] as PeriodFilter[]).map((p) => (
+          <button
+            key={p}
+            onClick={() => setPeriod(p)}
+            className={`flex-1 py-3 rounded-xl text-xs font-bold uppercase tracking-widest transition-all ${
+              period === p ? 'bg-primary text-white shadow-md' : 'text-on-surface-variant hover:bg-surface-container-low'
+            }`}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+
+      <section className="bg-surface-container-lowest p-8 rounded-[2.5rem] shadow-sm space-y-8">
+        <div className="text-center space-y-2">
+          <h3 className="font-headline font-bold text-xl text-primary">
+            {period === 'daily' ? 'Daily' : period === 'monthly' ? 'Monthly' : 'Yearly'} Breakdown
+          </h3>
+          <p className="text-xs text-on-surface-variant uppercase tracking-widest font-bold">Total Expenses</p>
+          <p className="text-5xl font-black text-primary tracking-tighter">{formatCurrency(totalExpenses)}</p>
+        </div>
+
+        <div className="relative aspect-square max-w-[240px] mx-auto">
+          {/* Simple Donut Chart Visualization */}
+          <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+            {categoryData.length > 0 ? (
+              categoryData.map((d, i) => {
+                const total = categoryData.reduce((acc, curr) => acc + curr.amount, 0);
+                const percentage = (d.amount / total) * 100;
+                const prevPercentages = categoryData.slice(0, i).reduce((acc, curr) => acc + (curr.amount / total) * 100, 0);
+                const strokeDasharray = `${percentage} ${100 - percentage}`;
+                const strokeDashoffset = -prevPercentages;
+                
+                // Map Tailwind bg classes to hex or CSS variables for SVG
+                const colorMap: Record<string, string> = {
+                  'bg-primary': 'var(--primary)',
+                  'bg-secondary': 'var(--secondary)',
+                  'bg-tertiary': 'var(--tertiary)',
+                  'bg-primary-container': 'var(--primary-container)',
+                  'bg-secondary-container': 'var(--secondary-container)',
+                  'bg-tertiary-container': 'var(--tertiary-container)',
+                  'bg-error': 'var(--error)',
+                  'bg-outline': 'var(--outline)',
+                };
+
+                return (
+                  <circle
+                    key={d.name}
+                    cx="50"
+                    cy="50"
+                    r="40"
+                    fill="transparent"
+                    stroke={colorMap[d.color] || 'var(--primary)'}
+                    strokeWidth="12"
+                    strokeDasharray={strokeDasharray}
+                    strokeDashoffset={strokeDashoffset}
+                    className="transition-all duration-1000 ease-out"
+                    pathLength="100"
+                  />
+                );
+              })
+            ) : (
+              <circle cx="50" cy="50" r="40" fill="transparent" stroke="var(--surface-container)" strokeWidth="12" />
+            )}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">Income</span>
+            <span className="text-lg font-bold text-secondary">{formatCurrency(totalIncome)}</span>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          {categoryData.map(d => (
+            <div key={d.name} className="flex items-center justify-between group">
+              <div className="flex items-center gap-3">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${d.color} text-white shadow-sm`}>
+                  <span className="material-symbols-outlined text-sm">{d.icon}</span>
+                </div>
+                <span className="text-sm font-bold text-on-surface">{d.name}</span>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-bold text-primary">{formatCurrency(d.amount)}</p>
+                <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">
+                  {totalExpenses > 0 ? ((d.amount / totalExpenses) * 100).toFixed(1) : 0}%
+                </p>
+              </div>
+            </div>
+          ))}
+          {categoryData.length === 0 && (
+            <p className="text-center text-sm text-on-surface-variant italic py-4">No data to display for this period.</p>
+          )}
+        </div>
+      </section>
+
+      <section className="bg-surface-container-lowest p-8 rounded-[2.5rem] shadow-sm space-y-6">
+        <h3 className="font-headline font-bold text-xl text-primary">Budget Insights</h3>
+        <div className="space-y-4">
+          <div className="p-4 bg-primary/5 rounded-2xl border border-primary/10">
+            <div className="flex items-center gap-3 mb-2">
+              <span className="material-symbols-outlined text-primary">trending_up</span>
+              <span className="text-sm font-bold text-primary">Savings Rate</span>
+            </div>
+            <p className="text-2xl font-black text-primary">
+              {totalIncome > 0 ? (((totalIncome - totalExpenses) / totalIncome) * 100).toFixed(1) : 0}%
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function LegendItem({ color, label }: { color: string, label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`w-3 h-3 rounded-full ${color}`} />
+      <span className="text-xs font-medium text-on-surface">{label}</span>
+    </div>
+  );
+}
+
+function BudgetCard({ budget }: { budget: BudgetThreshold, key?: string }) {
+  const progress = (budget.spent / budget.limit) * 100;
+  const isNearLimit = budget.status === 'near-limit';
+  
+  return (
+    <div className="bg-surface-container-lowest p-6 rounded-3xl shadow-sm space-y-4">
+      <div className="flex justify-between items-center">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-surface-container-low flex items-center justify-center text-primary">
+            <span className="material-symbols-outlined">{budget.icon}</span>
+          </div>
+          <div>
+            <p className="text-sm font-bold text-on-surface font-headline">{budget.category}</p>
+            <p className="text-[10px] text-on-surface-variant font-medium">{budget.label}</p>
+          </div>
+        </div>
+        <p className="text-xs font-bold text-on-surface">{formatCurrency(budget.spent)} / {formatCurrency(budget.limit)}</p>
+      </div>
+      <div className="h-2 bg-surface-container rounded-full overflow-hidden">
+        <motion.div 
+          initial={{ width: 0 }}
+          animate={{ width: `${progress}%` }}
+          className={`h-full rounded-full ${isNearLimit ? 'bg-tertiary' : budget.status === 'optimized' ? 'bg-secondary' : 'bg-primary-container'}`} 
+        />
+      </div>
+      <div className="flex justify-between text-[9px] font-bold uppercase tracking-wider">
+        <span className={isNearLimit ? 'text-tertiary' : 'text-on-surface-variant'}>{Math.round(progress)}% Utilized</span>
+        <span className={isNearLimit ? 'text-tertiary' : 'text-primary'}>{formatCurrency(budget.limit - budget.spent)} Remaining</span>
+      </div>
+    </div>
+  );
+}
+
+function AlertItem({ icon, color, title, desc, action }: { icon: string, color: string, title: string, desc: string, action: string }) {
+  return (
+    <div className="p-6 flex gap-4 hover:bg-black/5 transition-colors">
+      <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${color}`}>
+        <span className="material-symbols-outlined">{icon}</span>
+      </div>
+      <div>
+        <p className="font-bold text-on-surface">{title}</p>
+        <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">{desc}</p>
+        <button className="mt-3 text-xs font-bold text-primary flex items-center gap-1">
+          {action} <span className="material-symbols-outlined text-xs">chevron_right</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Settings({ categories, onAddCategory }: { categories: Category[], onAddCategory: (cat: Category) => void }) {
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryIcon, setNewCategoryIcon] = useState(AVAILABLE_ICONS[0]);
+  const [newCategoryColor, setNewCategoryColor] = useState(AVAILABLE_COLORS[0].class);
+
+  const handleAddCategory = () => {
+    if (!newCategoryName.trim()) return;
+    const newCat: Category = {
+      id: Math.random().toString(),
+      name: newCategoryName,
+      icon: newCategoryIcon,
+      color: newCategoryColor
+    };
+    onAddCategory(newCat);
+    setIsAddingCategory(false);
+    setNewCategoryName('');
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-2">
+        <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em]">Account Management</p>
+        <h1 className="text-4xl font-extrabold text-primary font-headline tracking-tight">Preferences</h1>
+      </div>
+
+      <section className="bg-surface-container-lowest p-8 rounded-3xl shadow-sm space-y-8">
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="font-headline font-bold text-xl text-primary">Manage Classifications</h3>
+            <p className="text-xs text-on-surface-variant mt-1">Customize your expense categories and icons.</p>
+          </div>
+          <button 
+            onClick={() => setIsAddingCategory(true)}
+            className="w-10 h-10 bg-primary text-white rounded-xl flex items-center justify-center shadow-md active:scale-90 transition-all"
+          >
+            <span className="material-symbols-outlined">add</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          {categories.map(cat => (
+            <div key={cat.id} className="flex items-center gap-3 p-3 bg-surface-container-low rounded-2xl">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${cat.color} text-white`}>
+                <span className="material-symbols-outlined text-lg">{cat.icon}</span>
+              </div>
+              <span className="text-sm font-bold text-primary truncate">{cat.name}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Add Category Modal (Reused) */}
+      <AnimatePresence>
+        {isAddingCategory && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-end justify-center bg-black/40 backdrop-blur-sm p-4"
+          >
+            <motion.div 
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              className="w-full max-w-md bg-surface p-8 rounded-t-[3rem] shadow-2xl space-y-8"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-2xl font-extrabold font-headline text-primary tracking-tight">New Classification</h3>
+                <button onClick={() => setIsAddingCategory(false)} className="p-2 rounded-full hover:bg-black/5">
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Category Name</label>
+                  <input 
+                    type="text" 
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="e.g. Site Visits"
+                    className="w-full px-6 py-4 bg-surface-container-low border-none rounded-2xl focus:ring-2 focus:ring-primary/20 font-bold text-lg"
+                  />
+                </div>
+
+                <div className="space-y-4">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Choose Icon</label>
+                  <div className="grid grid-cols-6 gap-3 max-h-32 overflow-y-auto p-2 no-scrollbar bg-surface-container-low rounded-2xl">
+                    {AVAILABLE_ICONS.map(icon => (
+                      <button 
+                        key={icon}
+                        onClick={() => setNewCategoryIcon(icon)}
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
+                          newCategoryIcon === icon ? 'bg-primary text-white shadow-lg scale-110' : 'text-on-surface-variant hover:bg-surface-container'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-xl">{icon}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Theme Color</label>
+                  <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
+                    {AVAILABLE_COLORS.map(color => (
+                      <button 
+                        key={color.class}
+                        onClick={() => setNewCategoryColor(color.class)}
+                        className={`w-10 h-10 rounded-full flex-shrink-0 transition-all border-4 ${
+                          newCategoryColor === color.class ? 'border-primary scale-110' : 'border-transparent'
+                        } ${color.class}`}
+                        title={color.name}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <button 
+                  onClick={handleAddCategory}
+                  className="w-full py-5 bg-primary text-white rounded-[2rem] font-headline font-extrabold text-lg shadow-xl active:scale-95 transition-all"
+                >
+                  Create Category
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <section className="bg-surface-container-lowest p-8 rounded-3xl shadow-sm space-y-8">
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="font-headline font-bold text-xl text-primary">Profile Management</h3>
+            <p className="text-xs text-on-surface-variant mt-1">Update your personal information and public presence.</p>
+          </div>
+          <button className="text-primary">
+            <span className="material-symbols-outlined">edit_square</span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-2xl">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-primary-container rounded-full flex items-center justify-center text-white font-bold">JD</div>
+            <div>
+              <p className="font-bold text-primary text-sm">Julian Delphiki</p>
+              <p className="text-[10px] text-on-surface-variant">julian.d@precision.ledger</p>
+            </div>
+          </div>
+          <button className="text-primary text-[10px] font-bold px-4 py-2 hover:bg-primary/5 rounded-full border border-primary/10">Manage</button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div className="p-4 bg-surface-container-low rounded-2xl">
+            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-1">Currency</p>
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-sm">payments</span>
+              <span className="font-bold text-primary text-sm">INR (₹)</span>
+            </div>
+          </div>
+          <div className="p-4 bg-surface-container-low rounded-2xl">
+            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-1">Region</p>
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-sm">public</span>
+              <span className="font-bold text-primary text-sm">India</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-primary text-white p-8 rounded-3xl shadow-lg flex flex-col justify-between min-h-[200px]">
+        <div>
+          <span className="material-symbols-outlined text-4xl mb-4 text-primary-fixed">notifications_active</span>
+          <h3 className="font-headline font-bold text-xl mb-2">Notifications</h3>
+          <p className="text-xs text-primary-fixed/70 leading-relaxed">Customize how you receive alerts and transaction reports.</p>
+        </div>
+        <div className="mt-8 space-y-4">
+          <Toggle label="Push Alerts" active />
+          <Toggle label="Weekly Email" />
+        </div>
+      </section>
+
+      <section className="bg-surface-container-low p-8 rounded-3xl space-y-6">
+        <div className="flex items-center gap-3">
+          <div className="bg-primary/10 p-2 rounded-xl">
+            <span className="material-symbols-outlined text-primary">shield</span>
+          </div>
+          <h3 className="font-headline font-bold text-2xl text-primary">Backup & Security</h3>
+        </div>
+
+        <div className="bg-surface-container-lowest p-6 rounded-2xl border border-black/5 space-y-6">
+          <div className="flex items-start justify-between">
+            <div className="flex gap-4">
+              <span className="material-symbols-outlined text-secondary" style={{ fontVariationSettings: "'FILL' 1" }}>cloud_done</span>
+              <div>
+                <h4 className="font-bold text-primary text-sm">Regular Cloud Backups</h4>
+                <p className="text-[10px] text-on-surface-variant mt-1">Automated encryption and sync to secure servers.</p>
+              </div>
+            </div>
+            <div className="w-10 h-5 bg-secondary rounded-full relative">
+              <div className="absolute right-1 top-1 w-3 h-3 bg-white rounded-full"></div>
+            </div>
+          </div>
+          <div className="pt-6 border-t border-black/5">
+            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-4">Backup Interval</p>
+            <div className="flex gap-2 flex-wrap">
+              {['Daily', 'Weekly', 'Every 15 Days', 'Monthly'].map(opt => (
+                <button 
+                  key={opt}
+                  className={`px-4 py-2 text-[10px] font-bold rounded-full transition-all ${
+                    opt === 'Every 15 Days' ? 'bg-primary text-white shadow-md' : 'bg-surface-container text-on-surface-variant'
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <SettingsLink icon="fingerprint" label="Biometric Authentication" />
+          <SettingsLink icon="key" label="Change Master Password" />
+          <SettingsLink icon="delete_forever" label="Erase Local Data" danger />
+        </div>
+      </section>
+
+      <div className="text-center py-8">
+        <p className="text-[10px] text-on-surface-variant/60 font-medium">Financial Precision App — v2.4.0</p>
+        <p className="text-[8px] text-on-surface-variant/40 mt-1">Legally protected by end-to-end encryption protocols.</p>
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ label, active }: { label: string, active?: boolean }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-xs font-medium">{label}</span>
+      <div className={`w-8 h-4 rounded-full relative transition-colors ${active ? 'bg-secondary-container' : 'bg-white/20 border border-white/20'}`}>
+        <div className={`absolute top-1 w-2 h-2 rounded-full transition-all ${active ? 'right-1 bg-on-secondary-container' : 'left-1 bg-white'}`}></div>
+      </div>
+    </div>
+  );
+}
+
+function SettingsLink({ icon, label, danger }: { icon: string, label: string, danger?: boolean }) {
+  return (
+    <button className={`w-full flex items-center justify-between p-4 bg-white rounded-2xl shadow-sm group hover:bg-primary transition-all duration-300 ${danger ? 'hover:bg-tertiary' : ''}`}>
+      <div className="flex items-center gap-4">
+        <span className={`material-symbols-outlined group-hover:text-white ${danger ? 'text-tertiary' : 'text-on-surface-variant'}`}>{icon}</span>
+        <span className={`font-bold text-sm group-hover:text-white ${danger ? 'text-tertiary' : 'text-primary'}`}>{label}</span>
+      </div>
+      <span className="material-symbols-outlined text-sm text-on-surface-variant group-hover:text-white">chevron_right</span>
+    </button>
+  );
+}
