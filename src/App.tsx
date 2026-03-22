@@ -1,15 +1,158 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, Component, ErrorInfo, ReactNode } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { INITIAL_TRANSACTIONS, BUDGET_THRESHOLDS, INITIAL_CATEGORIES, AVAILABLE_ICONS, AVAILABLE_COLORS, formatCurrency } from './constants';
 import { Transaction, TransactionType, BudgetThreshold, Category } from './types';
+import { auth, db, loginWithGoogle, logout, handleFirestoreError, OperationType } from './firebase';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { doc, setDoc, getDoc, collection, getDocs, writeBatch, deleteDoc, getDocFromServer } from 'firebase/firestore';
 
 type Screen = 'dashboard' | 'activity' | 'add' | 'charts' | 'settings';
 type PeriodFilter = 'daily' | 'monthly' | 'yearly';
+
+// Error Boundary Component
+class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean, error: Error | null }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error("ErrorBoundary caught an error", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      let displayMessage = "Something went wrong.";
+      try {
+        const firestoreError = JSON.parse(this.state.error?.message || "");
+        if (firestoreError.error) {
+          displayMessage = `Database Error: ${firestoreError.error}`;
+        }
+      } catch (e) {
+        displayMessage = this.state.error?.message || displayMessage;
+      }
+
+      return (
+        <div className="min-h-screen bg-surface flex flex-col items-center justify-center p-6 text-center">
+          <span className="material-symbols-outlined text-6xl text-error mb-4">error</span>
+          <h2 className="text-2xl font-bold text-primary mb-2">Oops!</h2>
+          <p className="text-on-surface-variant mb-6">{displayMessage}</p>
+          <button 
+            onClick={() => window.location.reload()}
+            className="bg-primary text-white px-6 py-3 rounded-2xl font-bold shadow-lg"
+          >
+            Reload Application
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>('dashboard');
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
   const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setIsAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Validate connection to Firestore
+  useEffect(() => {
+    async function testConnection() {
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('the client is offline')) {
+          console.error("Please check your Firebase configuration.");
+        }
+      }
+    }
+    testConnection();
+  }, []);
+
+  const handleBackup = async () => {
+    if (!user) {
+      try {
+        await loginWithGoogle();
+        return; // onAuthStateChanged will handle the rest
+      } catch (error) {
+        console.error("Login failed", error);
+        return;
+      }
+    }
+
+    setIsSyncing(true);
+    try {
+      const batch = writeBatch(db);
+      
+      // Save user profile
+      const userRef = doc(db, 'users', user.uid);
+      batch.set(userRef, {
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        photoURL: user.photoURL,
+        lastBackupAt: new Date().toISOString()
+      }, { merge: true });
+
+      // Save categories
+      for (const cat of categories) {
+        const catRef = doc(db, 'users', user.uid, 'categories', cat.id);
+        batch.set(catRef, { ...cat, uid: user.uid });
+      }
+
+      // Save transactions
+      for (const t of transactions) {
+        const tRef = doc(db, 'users', user.uid, 'transactions', t.id);
+        batch.set(tRef, { ...t, uid: user.uid });
+      }
+
+      await batch.commit();
+      alert("Backup successful!");
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    if (!user) return;
+    setIsSyncing(true);
+    try {
+      // Restore categories
+      const catsSnap = await getDocs(collection(db, 'users', user.uid, 'categories'));
+      const restoredCats = catsSnap.docs.map(doc => doc.data() as Category);
+      
+      // Restore transactions
+      const transSnap = await getDocs(collection(db, 'users', user.uid, 'transactions'));
+      const restoredTrans = transSnap.docs.map(doc => doc.data() as Transaction);
+
+      if (restoredCats.length > 0) setCategories(restoredCats);
+      if (restoredTrans.length > 0) setTransactions(restoredTrans);
+      
+      alert("Data restored from cloud!");
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   const renderScreen = () => {
     switch (currentScreen) {
@@ -30,33 +173,68 @@ export default function App() {
       case 'charts':
         return <Charts transactions={transactions} categories={categories} />;
       case 'settings':
-        return <Settings categories={categories} onAddCategory={(cat) => setCategories([...categories, cat])} />;
+        return <Settings 
+          categories={categories} 
+          onAddCategory={(cat) => setCategories([...categories, cat])} 
+          user={user}
+          onLogin={loginWithGoogle}
+          onLogout={logout}
+          onBackup={handleBackup}
+          onRestore={handleRestore}
+          isSyncing={isSyncing}
+        />;
       default:
         return <Dashboard transactions={transactions} categories={categories} />;
     }
   };
 
   return (
-    <div className="min-h-screen bg-surface flex flex-col max-w-md mx-auto relative overflow-hidden shadow-2xl">
-      {/* Top App Bar */}
-      <header className="fixed top-0 w-full max-w-md z-50 bg-white/70 backdrop-blur-md border-b border-black/5">
-        <div className="flex justify-between items-center px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-surface-container overflow-hidden">
-              <img 
-                src="https://picsum.photos/seed/user/100/100" 
-                alt="Profile" 
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
+    <ErrorBoundary>
+      <div className="min-h-screen bg-surface flex flex-col max-w-md mx-auto relative overflow-hidden shadow-2xl">
+        {/* Top App Bar */}
+        <header className="fixed top-0 w-full max-w-md z-50 bg-white/70 backdrop-blur-md border-b border-black/5">
+          <div className="flex justify-between items-center px-6 py-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-surface-container overflow-hidden border-2 border-primary/10">
+                {user ? (
+                  <img 
+                    src={user.photoURL || `https://picsum.photos/seed/${user.uid}/100/100`} 
+                    alt="Profile" 
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-primary/5">
+                    <span className="material-symbols-outlined text-primary/40">person</span>
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-col">
+                <span className="text-xl font-extrabold text-primary tracking-tighter font-headline leading-none">My Daily Expenses</span>
+                {user && <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-widest mt-1">Cloud Sync Active</span>}
+              </div>
             </div>
-            <span className="text-xl font-extrabold text-primary tracking-tighter font-headline">My Daily Expenses</span>
+            <div className="flex items-center gap-2">
+              {user ? (
+                <button 
+                  onClick={logout}
+                  className="p-2 rounded-full hover:bg-error/5 transition-colors text-error"
+                  title="Logout"
+                >
+                  <span className="material-symbols-outlined">logout</span>
+                </button>
+              ) : (
+                <button 
+                  onClick={loginWithGoogle}
+                  className="p-2 rounded-full hover:bg-primary/5 transition-colors text-primary"
+                  title="Login with Google"
+                >
+                  <span className="material-symbols-outlined">login</span>
+                </button>
+              )}
+            </div>
           </div>
-          <button className="p-2 rounded-full hover:bg-black/5 transition-colors text-primary">
-            <span className="material-symbols-outlined">notifications</span>
-          </button>
-        </div>
-      </header>
+        </header>
 
       <main className="flex-1 pt-20 pb-24 px-6 overflow-y-auto">
         <AnimatePresence mode="wait">
@@ -108,6 +286,7 @@ export default function App() {
         />
       </nav>
     </div>
+    </ErrorBoundary>
   );
 }
 
@@ -914,7 +1093,25 @@ function AlertItem({ icon, color, title, desc, action }: { icon: string, color: 
   );
 }
 
-function Settings({ categories, onAddCategory }: { categories: Category[], onAddCategory: (cat: Category) => void }) {
+function Settings({ 
+  categories, 
+  onAddCategory, 
+  user, 
+  onLogin, 
+  onLogout, 
+  onBackup, 
+  onRestore,
+  isSyncing 
+}: { 
+  categories: Category[], 
+  onAddCategory: (cat: Category) => void,
+  user: User | null,
+  onLogin: () => void,
+  onLogout: () => void,
+  onBackup: () => void,
+  onRestore: () => void,
+  isSyncing: boolean
+}) {
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryIcon, setNewCategoryIcon] = useState(AVAILABLE_ICONS[0]);
@@ -934,13 +1131,72 @@ function Settings({ categories, onAddCategory }: { categories: Category[], onAdd
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-24">
       <div className="space-y-2">
-        <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em]">Account Management</p>
-        <h1 className="text-4xl font-extrabold text-primary font-headline tracking-tight">Preferences</h1>
+        <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-[0.2em]">System Control</p>
+        <h1 className="text-4xl font-extrabold text-primary font-headline tracking-tight">Settings</h1>
       </div>
 
-      <section className="bg-surface-container-lowest p-8 rounded-3xl shadow-sm space-y-8">
+      {/* Profile Management */}
+      <section className="bg-surface-container-lowest p-8 rounded-[2.5rem] shadow-sm space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="font-headline font-bold text-xl text-primary">Profile Management</h3>
+            <p className="text-xs text-on-surface-variant mt-1">Secure your data with Google Cloud Backup.</p>
+          </div>
+          {user && (
+            <button className="text-primary" onClick={onLogout}>
+              <span className="material-symbols-outlined">logout</span>
+            </button>
+          )}
+        </div>
+
+        {user ? (
+          <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-2xl">
+            <div className="flex items-center gap-4">
+              <img 
+                src={user.photoURL || `https://picsum.photos/seed/${user.uid}/100/100`} 
+                alt="Profile" 
+                className="w-12 h-12 rounded-full object-cover border-2 border-primary/10"
+                referrerPolicy="no-referrer"
+              />
+              <div>
+                <p className="font-bold text-primary text-sm">{user.displayName || 'User'}</p>
+                <p className="text-[10px] text-on-surface-variant">{user.email}</p>
+              </div>
+            </div>
+            <button className="text-primary text-[10px] font-bold px-4 py-2 bg-primary/5 rounded-full border border-primary/10">Active</button>
+          </div>
+        ) : (
+          <button 
+            onClick={onLogin}
+            className="w-full flex items-center justify-center gap-3 p-6 bg-primary text-white rounded-2xl shadow-lg hover:bg-primary/90 transition-all active:scale-95"
+          >
+            <span className="material-symbols-outlined">login</span>
+            <span className="font-bold">Login with Google</span>
+          </button>
+        )}
+
+        <div className="grid grid-cols-2 gap-4">
+          <div className="p-4 bg-surface-container-low rounded-2xl">
+            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-1">Currency</p>
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-sm">payments</span>
+              <span className="font-bold text-primary text-sm">INR (₹)</span>
+            </div>
+          </div>
+          <div className="p-4 bg-surface-container-low rounded-2xl">
+            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-1">Region</p>
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-sm">public</span>
+              <span className="font-bold text-primary text-sm">India</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Category Management */}
+      <section className="bg-surface-container-lowest p-8 rounded-[2.5rem] shadow-sm space-y-8">
         <div className="flex items-start justify-between">
           <div>
             <h3 className="font-headline font-bold text-xl text-primary">Manage Classifications</h3>
@@ -966,7 +1222,65 @@ function Settings({ categories, onAddCategory }: { categories: Category[], onAdd
         </div>
       </section>
 
-      {/* Add Category Modal (Reused) */}
+      {/* Backup & Security */}
+      <section className="bg-surface-container-low p-8 rounded-3xl space-y-6">
+        <div className="flex items-center gap-3">
+          <div className="bg-primary/10 p-2 rounded-xl">
+            <span className="material-symbols-outlined text-primary">shield</span>
+          </div>
+          <h3 className="font-headline font-bold text-2xl text-primary">Backup & Security</h3>
+        </div>
+
+        <div className="bg-surface-container-lowest p-6 rounded-2xl border border-black/5 space-y-6">
+          <div className="flex items-start justify-between">
+            <div className="flex gap-4">
+              <span className="material-symbols-outlined text-secondary" style={{ fontVariationSettings: "'FILL' 1" }}>cloud_done</span>
+              <div>
+                <h4 className="font-bold text-primary text-sm">Cloud Sync Status</h4>
+                <p className="text-[10px] text-on-surface-variant mt-1">
+                  {user ? 'Your data is ready to be backed up.' : 'Login to enable cloud backups.'}
+                </p>
+              </div>
+            </div>
+            <div className={`w-10 h-5 rounded-full relative transition-colors ${user ? 'bg-secondary' : 'bg-surface-container'}`}>
+              <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${user ? 'right-1' : 'left-1'}`}></div>
+            </div>
+          </div>
+          
+          <div className="flex gap-3">
+            <button 
+              onClick={onBackup}
+              disabled={isSyncing}
+              className={`flex-1 flex items-center justify-center gap-2 py-4 rounded-2xl font-bold text-xs transition-all ${
+                isSyncing ? 'bg-surface-container text-outline cursor-not-allowed' : 'bg-primary text-white shadow-md active:scale-95'
+              }`}
+            >
+              <span className={`material-symbols-outlined text-sm ${isSyncing ? 'animate-spin' : ''}`}>
+                {isSyncing ? 'sync' : 'cloud_upload'}
+              </span>
+              {isSyncing ? 'Syncing...' : 'Backup Now'}
+            </button>
+            <button 
+              onClick={onRestore}
+              disabled={!user || isSyncing}
+              className={`flex-1 flex items-center justify-center gap-2 py-4 rounded-2xl font-bold text-xs transition-all ${
+                !user || isSyncing ? 'bg-surface-container text-outline cursor-not-allowed' : 'bg-secondary text-white shadow-md active:scale-95'
+              }`}
+            >
+              <span className="material-symbols-outlined text-sm">cloud_download</span>
+              Restore
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <SettingsLink icon="fingerprint" label="Biometric Authentication" />
+          <SettingsLink icon="key" label="Change Master Password" />
+          <SettingsLink icon="delete_forever" label="Erase Local Data" danger />
+        </div>
+      </section>
+
+      {/* Add Category Modal */}
       <AnimatePresence>
         {isAddingCategory && (
           <motion.div 
@@ -1044,103 +1358,6 @@ function Settings({ categories, onAddCategory }: { categories: Category[], onAdd
           </motion.div>
         )}
       </AnimatePresence>
-
-      <section className="bg-surface-container-lowest p-8 rounded-3xl shadow-sm space-y-8">
-        <div className="flex items-start justify-between">
-          <div>
-            <h3 className="font-headline font-bold text-xl text-primary">Profile Management</h3>
-            <p className="text-xs text-on-surface-variant mt-1">Update your personal information and public presence.</p>
-          </div>
-          <button className="text-primary">
-            <span className="material-symbols-outlined">edit_square</span>
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-2xl">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-primary-container rounded-full flex items-center justify-center text-white font-bold">JD</div>
-            <div>
-              <p className="font-bold text-primary text-sm">Julian Delphiki</p>
-              <p className="text-[10px] text-on-surface-variant">julian.d@precision.ledger</p>
-            </div>
-          </div>
-          <button className="text-primary text-[10px] font-bold px-4 py-2 hover:bg-primary/5 rounded-full border border-primary/10">Manage</button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div className="p-4 bg-surface-container-low rounded-2xl">
-            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-1">Currency</p>
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-sm">payments</span>
-              <span className="font-bold text-primary text-sm">INR (₹)</span>
-            </div>
-          </div>
-          <div className="p-4 bg-surface-container-low rounded-2xl">
-            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-1">Region</p>
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-sm">public</span>
-              <span className="font-bold text-primary text-sm">India</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="bg-primary text-white p-8 rounded-3xl shadow-lg flex flex-col justify-between min-h-[200px]">
-        <div>
-          <span className="material-symbols-outlined text-4xl mb-4 text-primary-fixed">notifications_active</span>
-          <h3 className="font-headline font-bold text-xl mb-2">Notifications</h3>
-          <p className="text-xs text-primary-fixed/70 leading-relaxed">Customize how you receive alerts and transaction reports.</p>
-        </div>
-        <div className="mt-8 space-y-4">
-          <Toggle label="Push Alerts" active />
-          <Toggle label="Weekly Email" />
-        </div>
-      </section>
-
-      <section className="bg-surface-container-low p-8 rounded-3xl space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="bg-primary/10 p-2 rounded-xl">
-            <span className="material-symbols-outlined text-primary">shield</span>
-          </div>
-          <h3 className="font-headline font-bold text-2xl text-primary">Backup & Security</h3>
-        </div>
-
-        <div className="bg-surface-container-lowest p-6 rounded-2xl border border-black/5 space-y-6">
-          <div className="flex items-start justify-between">
-            <div className="flex gap-4">
-              <span className="material-symbols-outlined text-secondary" style={{ fontVariationSettings: "'FILL' 1" }}>cloud_done</span>
-              <div>
-                <h4 className="font-bold text-primary text-sm">Regular Cloud Backups</h4>
-                <p className="text-[10px] text-on-surface-variant mt-1">Automated encryption and sync to secure servers.</p>
-              </div>
-            </div>
-            <div className="w-10 h-5 bg-secondary rounded-full relative">
-              <div className="absolute right-1 top-1 w-3 h-3 bg-white rounded-full"></div>
-            </div>
-          </div>
-          <div className="pt-6 border-t border-black/5">
-            <p className="text-[8px] uppercase tracking-widest text-on-surface-variant font-bold mb-4">Backup Interval</p>
-            <div className="flex gap-2 flex-wrap">
-              {['Daily', 'Weekly', 'Every 15 Days', 'Monthly'].map(opt => (
-                <button 
-                  key={opt}
-                  className={`px-4 py-2 text-[10px] font-bold rounded-full transition-all ${
-                    opt === 'Every 15 Days' ? 'bg-primary text-white shadow-md' : 'bg-surface-container text-on-surface-variant'
-                  }`}
-                >
-                  {opt}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          <SettingsLink icon="fingerprint" label="Biometric Authentication" />
-          <SettingsLink icon="key" label="Change Master Password" />
-          <SettingsLink icon="delete_forever" label="Erase Local Data" danger />
-        </div>
-      </section>
 
       <div className="text-center py-8">
         <p className="text-[10px] text-on-surface-variant/60 font-medium">Financial Precision App — v2.4.0</p>

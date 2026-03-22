@@ -1,0 +1,137 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{uid}
+    // Document ID: Firebase Auth UID
+    // Fields:
+    //   - uid: string (required) - Firebase Auth UID
+    //   - email: string (required) - User email address
+    //   - displayName: string (optional) - User display name
+    //   - photoURL: string (optional) - User profile photo URL
+    //   - lastBackupAt: string (optional) - ISO 8601 date string
+    //
+    // Collection: /users/{uid}/transactions/{transactionId}
+    // Document ID: string
+    // Fields:
+    //   - id: string (required)
+    //   - title: string (required, 1-100 chars)
+    //   - description: string (optional, 0-500 chars)
+    //   - amount: number (required)
+    //   - type: string (required, enum: ['expense', 'income'])
+    //   - category: string (required)
+    //   - date: string (required, ISO date YYYY-MM-DD)
+    //   - time: string (optional)
+    //   - uid: string (required) - Owner UID
+    //
+    // Collection: /users/{uid}/categories/{categoryId}
+    // Document ID: string
+    // Fields:
+    //   - id: string (required)
+    //   - name: string (required, 1-50 chars)
+    //   - icon: string (required)
+    //   - color: string (required)
+    //   - uid: string (required) - Owner UID
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "chittaphani@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return hasRequiredFields(['uid', 'email']) &&
+             hasOnlyAllowedFields(['uid', 'email', 'displayName', 'photoURL', 'lastBackupAt', 'role']) &&
+             data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             (data.role == 'user' || !('role' in data));
+    }
+
+    function isValidTransaction(data, userId) {
+      return hasRequiredFields(['id', 'title', 'amount', 'type', 'category', 'date', 'uid']) &&
+             hasOnlyAllowedFields(['id', 'title', 'description', 'amount', 'type', 'category', 'date', 'time', 'uid']) &&
+             data.uid == userId &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 100 &&
+             data.amount is number &&
+             data.type in ['expense', 'income'] &&
+             isValidDateString(data.date);
+    }
+
+    function isValidCategory(data, userId) {
+      return hasRequiredFields(['id', 'name', 'icon', 'color', 'uid']) &&
+             hasOnlyAllowedFields(['id', 'name', 'icon', 'color', 'uid']) &&
+             data.uid == userId &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 50;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId) && isValidUserProfile(request.resource.data);
+      allow delete: if isAdmin();
+
+      match /transactions/{transactionId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidTransaction(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidTransaction(request.resource.data, userId);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidCategory(request.resource.data, userId);
+        allow update: if isOwner(userId) && isValidCategory(request.resource.data, userId);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
