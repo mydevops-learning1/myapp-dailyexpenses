@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Component, ErrorInfo, ReactNode } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { INITIAL_TRANSACTIONS, BUDGET_THRESHOLDS, INITIAL_CATEGORIES, AVAILABLE_ICONS, AVAILABLE_COLORS, formatCurrency } from './constants';
 import { Transaction, TransactionType, BudgetThreshold, Category } from './types';
@@ -10,17 +10,30 @@ type Screen = 'dashboard' | 'activity' | 'add' | 'charts' | 'settings';
 type PeriodFilter = 'daily' | 'monthly' | 'yearly';
 
 // Error Boundary Component
-class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean, error: Error | null }> {
-  constructor(props: { children: ReactNode }) {
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+class ErrorBoundary extends React.Component<any, any> {
+  state: { hasError: boolean, error: Error | null };
+  props: { children: React.ReactNode };
+
+  constructor(props: any) {
     super(props);
     this.state = { hasError: false, error: null };
+    this.props = props;
   }
 
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error("ErrorBoundary caught an error", error, errorInfo);
   }
 
@@ -84,6 +97,9 @@ export default function App() {
     }
     testConnection();
   }, []);
+
+  const [isConfirmingErase, setIsConfirmingErase] = useState(false);
+  const [transactionToDelete, setTransactionToDelete] = useState<Transaction | null>(null);
 
   const handleBackup = async () => {
     if (!user) {
@@ -154,12 +170,31 @@ export default function App() {
     }
   };
 
+  const handleEraseData = () => {
+    setTransactions([]);
+    setCategories(INITIAL_CATEGORIES);
+  };
+
+  const handleDeleteTransaction = (id: string) => {
+    setTransactions(transactions.filter(t => t.id !== id));
+    setTransactionToDelete(null);
+  };
+
   const renderScreen = () => {
     switch (currentScreen) {
       case 'dashboard':
-        return <Dashboard transactions={transactions} categories={categories} />;
+        return <Dashboard 
+          transactions={transactions} 
+          categories={categories} 
+          onViewAll={() => setCurrentScreen('activity')}
+          onDelete={(t) => setTransactionToDelete(t)}
+        />;
       case 'activity':
-        return <Activity transactions={transactions} categories={categories} />;
+        return <Activity 
+          transactions={transactions} 
+          categories={categories} 
+          onDelete={(t) => setTransactionToDelete(t)}
+        />;
       case 'add':
         return <AddTransaction 
           categories={categories}
@@ -181,16 +216,108 @@ export default function App() {
           onLogout={logout}
           onBackup={handleBackup}
           onRestore={handleRestore}
+          onEraseData={() => setIsConfirmingErase(true)}
           isSyncing={isSyncing}
         />;
       default:
-        return <Dashboard transactions={transactions} categories={categories} />;
+        return <Dashboard 
+          transactions={transactions} 
+          categories={categories} 
+          onViewAll={() => setCurrentScreen('activity')}
+          onDelete={(t) => setTransactionToDelete(t)}
+        />;
     }
   };
 
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-surface flex flex-col max-w-md mx-auto relative overflow-hidden shadow-2xl">
+        {/* Confirmation Modals */}
+        <AnimatePresence>
+          {isConfirmingErase && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-6"
+            >
+              <motion.div 
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                className="w-full max-w-sm bg-white p-8 rounded-[2.5rem] shadow-2xl text-center space-y-6"
+              >
+                <div className="w-20 h-20 bg-error/10 text-error rounded-full flex items-center justify-center mx-auto mb-4">
+                  <span className="material-symbols-outlined text-4xl">warning</span>
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-2xl font-extrabold font-headline text-primary tracking-tight">Erase All Data?</h3>
+                  <p className="text-sm text-on-surface font-medium leading-relaxed">
+                    This will permanently delete all transactions and reset categories from your device. This action cannot be undone.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-3 pt-4">
+                  <button 
+                    onClick={() => {
+                      handleEraseData();
+                      setIsConfirmingErase(false);
+                    }}
+                    className="w-full py-4 bg-error text-white rounded-2xl font-bold shadow-lg active:scale-95 transition-all"
+                  >
+                    Yes, Erase Everything
+                  </button>
+                  <button 
+                    onClick={() => setIsConfirmingErase(false)}
+                    className="w-full py-4 bg-surface-container text-primary rounded-2xl font-bold active:scale-95 transition-all"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+
+          {transactionToDelete && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-6"
+            >
+              <motion.div 
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                className="w-full max-w-sm bg-white p-8 rounded-[2.5rem] shadow-2xl text-center space-y-6"
+              >
+                <div className="w-20 h-20 bg-error/10 text-error rounded-full flex items-center justify-center mx-auto mb-4">
+                  <span className="material-symbols-outlined text-4xl">delete</span>
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-2xl font-extrabold font-headline text-primary tracking-tight">Delete Transaction?</h3>
+                  <p className="text-sm text-on-surface font-medium leading-relaxed">
+                    Are you sure you want to delete <span className="font-bold">"{transactionToDelete.title}"</span>? This action cannot be undone.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-3 pt-4">
+                  <button 
+                    onClick={() => handleDeleteTransaction(transactionToDelete.id)}
+                    className="w-full py-4 bg-error text-white rounded-2xl font-bold shadow-lg active:scale-95 transition-all"
+                  >
+                    Yes, Delete
+                  </button>
+                  <button 
+                    onClick={() => setTransactionToDelete(null)}
+                    className="w-full py-4 bg-surface-container text-primary rounded-2xl font-bold active:scale-95 transition-all"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Top App Bar */}
         <header className="fixed top-0 w-full max-w-md z-50 bg-white/70 backdrop-blur-md border-b border-black/5">
           <div className="flex justify-between items-center px-6 py-4">
@@ -306,7 +433,12 @@ function NavButton({ active, onClick, icon, label }: { active: boolean, onClick:
   );
 }
 
-function Dashboard({ transactions, categories }: { transactions: Transaction[], categories: Category[] }) {
+function Dashboard({ transactions, categories, onViewAll, onDelete }: { 
+  transactions: Transaction[], 
+  categories: Category[], 
+  onViewAll: () => void,
+  onDelete: (t: Transaction) => void 
+}) {
   const totalExpenses = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
   const totalIncome = transactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
   const balance = totalIncome - totalExpenses;
@@ -366,11 +498,11 @@ function Dashboard({ transactions, categories }: { transactions: Transaction[], 
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-bold font-headline">Recent Transactions</h2>
-          <button className="text-primary font-bold text-sm hover:underline">View All</button>
+          <button onClick={onViewAll} className="text-primary font-bold text-sm hover:underline">View All</button>
         </div>
         <div className="space-y-2">
           {transactions.slice(0, 5).map(t => (
-            <TransactionItem key={t.id} transaction={t} categories={categories} />
+            <TransactionItem key={t.id} transaction={t} categories={categories} onDelete={onDelete} />
           ))}
         </div>
       </section>
@@ -396,7 +528,12 @@ function HeatmapItem({ label, amount, progress, color }: { label: string, amount
   );
 }
 
-function TransactionItem({ transaction, categories }: { transaction: Transaction, categories?: Category[], key?: string }) {
+function TransactionItem({ transaction, categories, onDelete }: { 
+  transaction: Transaction, 
+  categories?: Category[], 
+  onDelete?: (t: Transaction) => void,
+  key?: string 
+}) {
   const isExpense = transaction.type === 'expense';
   const category = categories?.find(c => c.name === transaction.category);
   
@@ -416,21 +553,35 @@ function TransactionItem({ transaction, categories }: { transaction: Transaction
           <p className="text-[10px] text-on-surface-variant font-medium">{transaction.time} • {transaction.category}</p>
         </div>
       </div>
-      <div className="text-right">
-        <p className={`font-bold text-lg ${isExpense ? 'text-tertiary' : 'text-secondary'}`}>
-          {isExpense ? '-' : '+'}{formatCurrency(transaction.amount)}
-        </p>
-        <span className={`text-[8px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-          isExpense ? 'bg-tertiary-container/10 text-tertiary' : 'bg-secondary-container/10 text-secondary'
-        }`}>
-          {transaction.type}
-        </span>
+      <div className="flex items-center gap-4">
+        <div className="text-right">
+          <p className={`font-bold text-lg ${isExpense ? 'text-tertiary' : 'text-secondary'}`}>
+            {isExpense ? '-' : '+'}{formatCurrency(transaction.amount)}
+          </p>
+          <span className={`text-[8px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+            isExpense ? 'bg-tertiary-container/10 text-tertiary' : 'bg-secondary-container/10 text-secondary'
+          }`}>
+            {transaction.type}
+          </span>
+        </div>
+        {onDelete && (
+          <button 
+            onClick={() => onDelete(transaction)}
+            className="w-10 h-10 rounded-full flex items-center justify-center text-error opacity-0 group-hover:opacity-100 hover:bg-error/10 transition-all"
+          >
+            <span className="material-symbols-outlined text-xl">delete</span>
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function Activity({ transactions, categories }: { transactions: Transaction[], categories: Category[] }) {
+function Activity({ transactions, categories, onDelete }: { 
+  transactions: Transaction[], 
+  categories: Category[],
+  onDelete: (t: Transaction) => void
+}) {
   const [search, setSearch] = useState('');
   const [period, setPeriod] = useState<PeriodFilter>('daily');
   
@@ -440,7 +591,7 @@ function Activity({ transactions, categories }: { transactions: Transaction[], c
     t.description.toLowerCase().includes(search.toLowerCase())
   );
 
-  const now = new Date('2026-03-22'); // Using current context date
+  const now = new Date();
   
   const getPeriodFiltered = () => {
     return filteredTransactions.filter(t => {
@@ -508,7 +659,7 @@ function Activity({ transactions, categories }: { transactions: Transaction[], c
           <div className="space-y-3">
             {periodTransactions.length > 0 ? (
               periodTransactions.map(t => (
-                <TransactionItem key={t.id} transaction={t} categories={categories} />
+                <TransactionItem key={t.id} transaction={t} categories={categories} onDelete={onDelete} />
               ))
             ) : (
               <div className="p-12 text-center space-y-4 bg-surface-container-lowest rounded-[2rem] border-2 border-dashed border-outline-variant">
@@ -767,7 +918,7 @@ function AddTransaction({ categories, onAddCategory, onAdd, onCancel }: {
 
 function Charts({ transactions, categories }: { transactions: Transaction[], categories: Category[] }) {
   const [period, setPeriod] = useState<PeriodFilter>('monthly');
-  const now = new Date('2026-03-22');
+  const now = new Date();
 
   const getPeriodFiltered = () => {
     return transactions.filter(t => {
@@ -1101,6 +1252,7 @@ function Settings({
   onLogout, 
   onBackup, 
   onRestore,
+  onEraseData,
   isSyncing 
 }: { 
   categories: Category[], 
@@ -1110,6 +1262,7 @@ function Settings({
   onLogout: () => void,
   onBackup: () => void,
   onRestore: () => void,
+  onEraseData: () => void,
   isSyncing: boolean
 }) {
   const [isAddingCategory, setIsAddingCategory] = useState(false);
@@ -1129,7 +1282,6 @@ function Settings({
     setIsAddingCategory(false);
     setNewCategoryName('');
   };
-
   return (
     <div className="space-y-8 pb-24">
       <div className="space-y-2">
@@ -1276,7 +1428,7 @@ function Settings({
         <div className="space-y-3">
           <SettingsLink icon="fingerprint" label="Biometric Authentication" />
           <SettingsLink icon="key" label="Change Master Password" />
-          <SettingsLink icon="delete_forever" label="Erase Local Data" danger />
+          <SettingsLink icon="delete_forever" label="Erase Local Data" danger onClick={onEraseData} />
         </div>
       </section>
 
@@ -1378,12 +1530,15 @@ function Toggle({ label, active }: { label: string, active?: boolean }) {
   );
 }
 
-function SettingsLink({ icon, label, danger }: { icon: string, label: string, danger?: boolean }) {
+function SettingsLink({ icon, label, danger, onClick }: { icon: string, label: string, danger?: boolean, onClick?: () => void }) {
   return (
-    <button className={`w-full flex items-center justify-between p-4 bg-white rounded-2xl shadow-sm group hover:bg-primary transition-all duration-300 ${danger ? 'hover:bg-tertiary' : ''}`}>
+    <button 
+      onClick={onClick}
+      className={`w-full flex items-center justify-between p-4 bg-white rounded-2xl shadow-sm group hover:bg-primary transition-all duration-300 ${danger ? 'hover:bg-error' : ''}`}
+    >
       <div className="flex items-center gap-4">
-        <span className={`material-symbols-outlined group-hover:text-white ${danger ? 'text-tertiary' : 'text-on-surface-variant'}`}>{icon}</span>
-        <span className={`font-bold text-sm group-hover:text-white ${danger ? 'text-tertiary' : 'text-primary'}`}>{label}</span>
+        <span className={`material-symbols-outlined group-hover:text-white ${danger ? 'text-error' : 'text-on-surface-variant'}`}>{icon}</span>
+        <span className={`font-bold text-sm group-hover:text-white ${danger ? 'text-error' : 'text-primary'}`}>{label}</span>
       </div>
       <span className="material-symbols-outlined text-sm text-on-surface-variant group-hover:text-white">chevron_right</span>
     </button>
